@@ -127,6 +127,23 @@
       margin-bottom: 6px;
       display: flex;
       justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+    .section-actions {
+      display: flex;
+      gap: 10px;
+      font-size: 0.8rem;
+    }
+    .section-actions a {
+      color: #6366f1;
+      text-decoration: none;
+    }
+    .save-status {
+      font-size: 0.75rem;
+      color: #10b981;
+      font-weight: 600;
+      margin-left: 6px;
     }
     .history {
       font-size: 0.85rem;
@@ -167,8 +184,11 @@
 
   <div>
     <div class="section-title">
-      <span>キャラクター一覧（1行に1人）</span>
-      <a href="javascript:void(0)" onclick="resetHistory()" style="color:#6366f1; text-decoration:none;">履歴リセット</a>
+      <span>キャラクター一覧<span class="save-status" id="saveStatus"></span></span>
+      <div class="section-actions">
+        <a href="javascript:void(0)" onclick="restoreList()">リスト復元</a>
+        <a href="javascript:void(0)" onclick="resetHistory()">履歴リセット</a>
+      </div>
     </div>
     <textarea id="charInput" placeholder="例：&#10;勇者&#10;魔法使い&#10;戦士&#10;僧侶"></textarea>
   </div>
@@ -180,6 +200,9 @@
 </div>
 
 <script>
+  const STORAGE_KEY = 'simple_gacha_char_list';
+  const DEFAULT_LIST = "勇者\n魔法使い\n戦士\n僧侶\n遊び人";
+
   const charInput = document.getElementById('charInput');
   const resultText = document.getElementById('resultText');
   const resultLabel = document.getElementById('resultLabel');
@@ -188,22 +211,59 @@
   const remainCount = document.getElementById('remainCount');
   const historyBox = document.getElementById('historyBox');
   const toast = document.getElementById('toast');
+  const saveStatus = document.getElementById('saveStatus');
 
   let drawnHistory = [];
+  let masterList = DEFAULT_LIST;
+  let saveTimer = null;
 
-  // 初期読み込み（URLパラメータ優先、なければサンプル）
+  function saveToStorage(value) {
+    try {
+      localStorage.setItem(STORAGE_KEY, value);
+    } catch (e) {
+      // シークレットモード等で保存できない場合は無視
+    }
+  }
+
+  function loadFromStorage() {
+    try {
+      return localStorage.getItem(STORAGE_KEY);
+    } catch (e) {
+      return null;
+    }
+  }
+
+  // 初期読み込み（優先順位：共有URL → 保存済みリスト → サンプル）
   window.onload = () => {
     const params = new URLSearchParams(window.location.search);
     const listParam = params.get('list');
-    if (listParam) {
+    const savedList = loadFromStorage();
+
+    if (listParam !== null) {
       charInput.value = listParam;
+      masterList = listParam;
+    } else if (savedList !== null) {
+      charInput.value = savedList;
+      masterList = savedList;
     } else {
-      charInput.value = "勇者\n魔法使い\n戦士\n僧侶\n遊び人";
+      charInput.value = DEFAULT_LIST;
+      masterList = DEFAULT_LIST;
     }
     updateCount();
   };
 
-  charInput.addEventListener('input', updateCount);
+  // 手入力されたら自動保存
+  charInput.addEventListener('input', () => {
+    masterList = charInput.value;
+    saveToStorage(charInput.value);
+    updateCount();
+
+    saveStatus.textContent = '保存済み';
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => {
+      saveStatus.textContent = '';
+    }, 1500);
+  });
 
   function getCharList() {
     return charInput.value
@@ -259,11 +319,26 @@
     drawBtn.disabled = false;
   }
 
+  function restoreList() {
+    charInput.value = masterList;
+    updateCount();
+    showToast('除外前のリストに戻しました');
+  }
+
   function resetHistory() {
     drawnHistory = [];
     historyBox.textContent = '履歴：まだ引いていません';
     resultLabel.textContent = 'ボタンを押してスタート';
     resultText.textContent = '？？？';
+  }
+
+  function showToast(message) {
+    toast.textContent = message;
+    setTimeout(() => {
+      if (toast.textContent === message) {
+        toast.textContent = '';
+      }
+    }, 3000);
   }
 
   function shareList() {
@@ -272,8 +347,7 @@
     const shareUrl = `${baseUrl}?list=${encoded}`;
 
     navigator.clipboard.writeText(shareUrl).then(() => {
-      toast.textContent = '共有URLをコピーしました！友達に送ってください';
-      setTimeout(() => toast.textContent = '', 3000);
+      showToast('共有URLをコピーしました！友達に送ってください');
     }).catch(() => {
       prompt('以下のURLをコピーして共有してください', shareUrl);
     });
